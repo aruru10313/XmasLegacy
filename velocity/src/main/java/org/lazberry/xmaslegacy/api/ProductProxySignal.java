@@ -9,6 +9,7 @@ import org.lazberry.xmaslegacy.framework.annotation.Monitor;
 import org.lazberry.xmaslegacy.framework.monitor.Monitored;
 
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 
 @Slf4j
 @Components
@@ -32,6 +33,15 @@ public class ProductProxySignal implements Monitored {
             JedisService.publish(channel, String.valueOf(product.getId()));
             log.info("Web product signal sent by Proxy. (id: {}, receiver: {}, type: {})",
                     product.getId(), uuid, productType.name());
+        });
+    }
+
+    public CompletableFuture<WebProduct> transmitBankTransferGrant(UUID uuid, ProductType productType, String eventId) {
+        return productManager.addProductAsPended(uuid, productType, eventId).thenApply(product -> {
+            JedisService.publish(channel, String.valueOf(product.getId()));
+            log.info("Bank transfer purchase signal sent by API. (event: {}, id: {}, receiver: {}, type: {})",
+                    eventId, product.getId(), uuid, productType.name());
+            return product;
         });
     }
 }

@@ -120,6 +120,7 @@ Developed by **Lazberry89**
 
 - **사전예약 · 서버 정보 · 접속 인원**을 웹 API와 주고받습니다.
 - **후원 상품 지급**: 웹 상점에서 결제하면 프록시가 구매를 기록하고, 플레이어가 있는 서버에서 지급합니다. 오프라인이면 다음 접속 때 지급합니다.
+- **무통장 입금 브리지**: 승인된 입금만 Velocity가 웹 API의 HTTPS 내부 큐에서 가져와 기존 구매 기록·Redis 신호로 전달합니다. 이벤트 ID로 재시도를 중복 방지하며, 현재 네이티브 보상 액션이 구현된 `starter_pack`만 연결됩니다.
 
 ---
 
@@ -239,6 +240,8 @@ web:
 ```
 
 Velocity는 첫 실행 때 `plugins/xmaslegacy-velocity/config.yml`이 생성됩니다. 여기에도 `web.database` 항목을 채워야 합니다.
+
+운영자가 API의 `INTERNAL_KEY`를 안전하게 설정한 뒤, Velocity 설정의 `bank-transfer-bridge.enabled`를 켜고 같은 키를 `bank-transfer-bridge.internal-key`에 설정하면 승인된 무통장 입금 보상을 HTTPS로 가져옵니다. 키를 저장소에 커밋하거나 HTTP URL로 보내지 마세요. 설정 기본값은 비활성화입니다.
 
 ---
 

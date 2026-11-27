@@ -11,3 +11,11 @@ admin-web:
   enabled: true
   bind: "0.0.0.0"
   port: 8095
+
+# Pulls approved bank-transfer grants from the web API over HTTPS.
+# The API's INTERNAL_KEY is secret and must be configured locally, never committed here.
+bank-transfer-bridge:
+  enabled: false
+  api-url: "https://api.xmaslegacy.xyz"
+  internal-key: ""
+  poll-seconds: 15

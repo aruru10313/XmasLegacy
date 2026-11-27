@@ -43,6 +43,15 @@ public class ProductRecordRepository extends DatabaseProcessor {
             try (PreparedStatement stmt = conn.prepareStatement(query)) {
                 stmt.execute();
             }
+            try (PreparedStatement stmt = conn.prepareStatement(
+                    "CREATE TABLE IF NOT EXISTS bank_transfer_product_grants(" +
+                            "bank_event_id CHAR(36) PRIMARY KEY," +
+                            "product_id BIGINT NOT NULL UNIQUE," +
+                            "receiver VARCHAR(36) NOT NULL," +
+                            "product VARCHAR(20) NOT NULL" +
+                            ");")) {
+                stmt.execute();
+            }
         } catch (SQLException e) {
             log.error("Error occurred while Creating Table Task -> {}", e.getMessage(), e);
         }
@@ -72,6 +81,79 @@ public class ProductRecordRepository extends DatabaseProcessor {
                 throw new CompletionException(e);
             }
         });
+    }
+
+    /**
+     * Creates or returns the native purchase for one bank event. The event id is the
+     * idempotency key so API retries cannot create duplicate rewards.
+     */
+    public CompletableFuture<Long> saveBankTransferProduct(UUID receiver, ProductType product, String eventId) {
+        String bankEventId = UUID.fromString(eventId).toString();
+        return CompletableFuture.supplyAsync(() -> {
+            try (Connection conn = getConnection()) {
+                conn.setAutoCommit(false);
+                try {
+                    long existing = findBankTransferPurchase(conn, bankEventId, receiver, product);
+                    if (existing > 0) {
+                        conn.commit();
+                        return existing;
+                    }
+
+                    long purchaseId;
+                    try (PreparedStatement stmt = conn.prepareStatement(
+                            "INSERT INTO products (receiver, product, granted) VALUES (?, ?, FALSE);",
+                            Statement.RETURN_GENERATED_KEYS)) {
+                        stmt.setString(1, receiver.toString());
+                        stmt.setString(2, product.name());
+                        stmt.executeUpdate();
+                        try (ResultSet keys = stmt.getGeneratedKeys()) {
+                            if (!keys.next()) throw new SQLException("No purchase id generated.");
+                            purchaseId = keys.getLong(1);
+                        }
+                    }
+
+                    try (PreparedStatement stmt = conn.prepareStatement(
+                            "INSERT INTO bank_transfer_product_grants (bank_event_id, product_id, receiver, product) VALUES (?, ?, ?, ?);")) {
+                        stmt.setString(1, bankEventId);
+                        stmt.setLong(2, purchaseId);
+                        stmt.setString(3, receiver.toString());
+                        stmt.setString(4, product.name());
+                        stmt.executeUpdate();
+                    } catch (SQLException e) {
+                        conn.rollback();
+                        if (e.getErrorCode() == 1062 || e.getErrorCode() == 1213) {
+                            long winner = findBankTransferPurchase(conn, bankEventId, receiver, product);
+                            if (winner > 0) return winner;
+                        }
+                        throw e;
+                    }
+
+                    conn.commit();
+                    return purchaseId;
+                } catch (SQLException e) {
+                    try { conn.rollback(); } catch (SQLException rollbackError) { e.addSuppressed(rollbackError); }
+                    throw e;
+                }
+            } catch (SQLException e) {
+                throw new CompletionException(e);
+            }
+        });
+    }
+
+    private static long findBankTransferPurchase(Connection conn, String eventId, UUID receiver, ProductType product)
+            throws SQLException {
+        try (PreparedStatement stmt = conn.prepareStatement(
+                "SELECT product_id, receiver, product FROM bank_transfer_product_grants WHERE bank_event_id = ? FOR UPDATE;")) {
+            stmt.setString(1, eventId);
+            try (ResultSet rs = stmt.executeQuery()) {
+                if (!rs.next()) return 0;
+                if (!receiver.toString().equalsIgnoreCase(rs.getString("receiver"))
+                        || !product.name().equals(rs.getString("product"))) {
+                    throw new SQLException("Bank event id is already tied to a different purchase.");
+                }
+                return rs.getLong("product_id");
+            }
+        }
     }
 
     /** @return the ungranted purchase with this id, or null if it doesn't exist or is already granted. */

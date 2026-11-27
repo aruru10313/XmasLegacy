@@ -74,11 +74,18 @@ public class ProductRecordManager implements Initiator {
      * the database but not Redis is picked up by the next warm-up.
      */
     public CompletableFuture<WebProduct> addProductAsPended(UUID receiver, ProductType type) {
-        return repository.saveProduct(receiver, type).thenApply(id -> {
-            WebProduct product = new WebProduct(id, receiver, type);
-            remember(product);
-            return product;
-        });
+        return repository.saveProduct(receiver, type).thenApply(id -> rememberPendedProduct(id, receiver, type));
+    }
+
+    public CompletableFuture<WebProduct> addProductAsPended(UUID receiver, ProductType type, String bankEventId) {
+        return repository.saveBankTransferProduct(receiver, type, bankEventId)
+                .thenApply(id -> rememberPendedProduct(id, receiver, type));
+    }
+
+    private WebProduct rememberPendedProduct(long id, UUID receiver, ProductType type) {
+        WebProduct product = new WebProduct(id, receiver, type);
+        remember(product);
+        return product;
     }
 
     public boolean hasPendedProduct(UUID uuid) {
